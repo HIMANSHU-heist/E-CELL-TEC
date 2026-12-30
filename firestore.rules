@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+    function me() { return /databases/$(database)/documents/adminEmails/$(request.auth.token.email); }
+    function admin() { return signed() && exists(me()); }
+    function superadmin() { return admin() && get(me()).data.role == 'superadmin'; }
+    match /adminEmails/{email} {
+      allow get: if signed() && (request.auth.token.email == email || superadmin());
+      allow list, write: if superadmin();
+    }
+    match /events/{id} {
+      allow read: if resource.data.status in ['upcoming', 'past'] || admin();
+      allow write: if admin();
+      match /regs/{uid} {
+        allow get: if (signed() && request.auth.uid == uid) || admin();
+        allow list, update, delete: if admin();
+        allow create: if signed() && request.auth.uid == uid
+          && get(/databases/$(database)/documents/events/$(id)).data.status == 'upcoming'
+          && request.resource.data.keys().hasOnly(['name','phone','college','year','branch','why','uid','email','checkedIn','at'])
+          && request.resource.data.uid == uid
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.checkedIn == false;
+      }
+    }
+    match /team/{id} { allow read: if true; allow write: if admin(); }
+    match /messages/{id} {
+      allow create: if signed() && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['name','msg','email','at'])
+        && request.resource.data.msg.size() <= 500;
+      allow read, delete: if admin();
+    }
+  }
+}
