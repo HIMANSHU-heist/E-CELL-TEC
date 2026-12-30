@@ -39,7 +39,8 @@ const firebaseConfig={apiKey:"AIzaSyBQF0ibEFL4D1ltnRr-V11VIIhn07OiXNE",authDomai
 
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
-const img=u=>/^https:\/\//.test(u||'')?`<img loading="lazy" alt="" src="${esc(u)}">`:'';
+const img=u=>/^(https:\/\/|data:image\/)/.test(u||'')?`<img loading="lazy" alt="" src="${esc(u)}">`:'';
+const pick=f=>new Promise((ok,no)=>{if(!f||!f.size)return ok('');const i=new Image();i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.7))};i.onerror=()=>no(Error('Photo ughadla nahi'));i.src=URL.createObjectURL(f)});
 const toast=m=>{$('#toast').textContent=m;setTimeout(()=>$('#toast').textContent='',4000)};
 $('#theme').onclick=()=>document.documentElement.classList.toggle('light');
 if(firebaseConfig.apiKey==='PASTE'){app.textContent='index.html madhe firebaseConfig paste kara.';throw 0}
@@ -96,15 +97,15 @@ async admin(){
  if(!role)return app.innerHTML='<h1>403</h1><p>Only admins can open this page.</p>';
  const [ev,team,msgs]=await Promise.all([events(),list(C('team')),list(C('messages'))]);
  const opts=a=>a.map(x=>`<option value="${esc(x.id)}">${esc(x.title||x.name)}</option>`).join('');
- app.innerHTML=`<h2>Add or edit event</h2><form id="ef" class="card"><select name="id"><option value="">New event</option>${opts(ev)}</select>${field('title','Title')}${field('date','Date and time','datetime-local')}${field('venue','Venue')}${field('banner','Banner image link (https)','url',false)}<label>Description<textarea name="desc" rows="4"></textarea></label><select name="status"><option>draft</option><option>upcoming</option><option>past</option></select><button>Save event</button> <button type="button" class="alt" id="de">Delete</button></form>
+ app.innerHTML=`<h2>Add or edit event</h2><form id="ef" class="card"><select name="id"><option value="">New event</option>${opts(ev)}</select>${field('title','Title')}${field('date','Date and time','datetime-local')}${field('venue','Venue')}<label>Banner photo<input name="banner" type="file" accept="image/*"></label><label>Description<textarea name="desc" rows="4"></textarea></label><select name="status"><option>draft</option><option>upcoming</option><option>past</option></select><button>Save event</button> <button type="button" class="alt" id="de">Delete</button></form>
  <h2>Registrations</h2><select id="rs"><option value="">Choose event</option>${opts(ev)}</select><button id="csv">Download CSV</button><div id="rl"></div>
  <h2>Check-in</h2><button id="scan">Start camera</button><div id="reader" style="max-width:360px"></div><form id="cf">${field('code','Or type ticket code')}<button>Check in</button></form>
- <h2>Team</h2><form id="tf" class="card">${field('name','Name')}${field('role','Role')}${field('photo','Photo link (https)','url',false)}${field('order','Order','number')}<button>Add member</button></form><select id="ts"><option value="">Choose member to remove</option>${opts(team)}</select>
- <h2>Messages</h2>${msgs.map(m=>`<div class="card"><b>${esc(m.name)}</b> ${esc(m.email)}<br>${esc(m.msg)}</div>`).join('')||'<p class="mu">No messages yet.</p>'}
+ <h2>Team</h2><form id="tf" class="card">${field('name','Name')}${field('role','Role')}<label>Member photo<input name="photo" type="file" accept="image/*"></label>${field('order','Order','number')}<button>Add member</button></form><select id="ts"><option value="">Choose member to remove</option>${opts(team)}</select>
+ <h3>Change member photo</h3><select id="pm"><option value="">Choose member</option>${opts(team)}</select><input id="pf" type="file" accept="image/*" aria-label="New photo"><h2>Messages</h2>${msgs.map(m=>`<div class="card"><b>${esc(m.name)}</b> ${esc(m.email)}<br>${esc(m.msg)}</div>`).join('')||'<p class="mu">No messages yet.</p>'}
  ${role==='superadmin'?`<h2>Manage access</h2><form id="af">${field('email','Gmail address','email')}<select name="role"><option>admin</option><option>superadmin</option></select><button>Give access</button> <button type="button" class="alt" id="rv">Revoke</button></form><button id="seed">Add demo data</button>`:''}`;
  const ef=$('#ef');
- ef.elements.id.onchange=()=>{const e=ev.find(x=>x.id===ef.elements.id.value)||{};['title','date','venue','banner','desc','status'].forEach(k=>ef.elements[k].value=e[k]||(k==='status'?'draft':''))};
- onSubmit('#ef',async({id,...d})=>{await(id?F.setDoc(D('events',id),d):F.addDoc(C('events'),d));toast('Saved');render()});
+ ef.elements.id.onchange=()=>{const e=ev.find(x=>x.id===ef.elements.id.value)||{};['title','date','venue','desc','status'].forEach(k=>ef.elements[k].value=e[k]||(k==='status'?'draft':''))};
+ onSubmit('#ef',async({id,...d})=>{d.banner=await pick(d.banner)||ev.find(x=>x.id===id)?.banner||'';await(id?F.setDoc(D('events',id),d):F.addDoc(C('events'),d));toast('Saved');render()});
  $('#de').onclick=async()=>{const id=ef.elements.id.value;if(id&&$('#de').dataset.ok){await F.deleteDoc(D('events',id));render()}else if(id){$('#de').dataset.ok=1;$('#de').textContent='Tap again to delete'}};
  let regs=[];
  $('#rs').onchange=async e=>{regs=e.target.value?await list(C('events',e.target.value,'regs')):[];
@@ -119,8 +120,9 @@ async admin(){
  let last='';
  $('#scan').onclick=()=>{if(cam)return;cam=new Html5Qrcode('reader');cam.start({facingMode:'environment'},{fps:8,qrbox:220},t=>{if(t!==last){last=t;check(t)}}).catch(x=>{cam=null;toast(String(x))})};
  onSubmit('#cf',d=>check(d.code));
- onSubmit('#tf',async d=>{await F.addDoc(C('team'),{...d,order:+d.order});render()});
+ onSubmit('#tf',async d=>{await F.addDoc(C('team'),{...d,photo:await pick(d.photo),order:+d.order});render()});
  $('#ts').onchange=async e=>{if(e.target.value){await F.deleteDoc(D('team',e.target.value));toast('Member removed');render()}};
+ $('#pf').onchange=async e=>{const id=$('#pm').value;if(!id)return toast('Aadhi member nivda');await F.updateDoc(D('team',id),{photo:await pick(e.target.files[0])});toast('Photo saved')};
  if(role==='superadmin'){
   onSubmit('#af',async d=>{await F.setDoc(D('adminEmails',d.email.toLowerCase()),{role:d.role,addedBy:user.email});toast('Access given')});
   $('#rv').onclick=async()=>{const m=$('#af').elements.email.value.toLowerCase();if(!m||m===user.email)return toast('Enter another admin’s email');await F.deleteDoc(D('adminEmails',m));toast('Access revoked')};
